@@ -94,6 +94,20 @@
   .loading { display: flex; align-items: center; justify-content: center; height: 200px; color: var(--text-muted); font-size: 14px; gap: 10px; }
   .spinner { width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .gantt-wrap { overflow-x: auto; }
+  .gantt-inner { display: inline-block; min-width: 100%; }
+  .gantt-months { display: flex; position: relative; height: 26px; margin-left: 220px; border-bottom: 1px solid var(--border); }
+  .gantt-month-label { position: absolute; top: 0; bottom: 4px; font-size: 11px; color: var(--text-muted); padding-left: 6px; border-left: 1px solid var(--border); display: flex; align-items: flex-end; }
+  .gantt-row { display: flex; align-items: center; height: 42px; border-bottom: 1px solid var(--border); }
+  .gantt-row:last-child { border-bottom: none; }
+  .gantt-label { width: 220px; flex-shrink: 0; padding-right: 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gantt-track { position: relative; height: 24px; }
+  .gantt-bar { position: absolute; top: 0; height: 22px; border-radius: 5px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+  .gantt-bar-fill { height: 100%; }
+  .gantt-today { position: absolute; top: -30px; bottom: -4px; width: 2px; background: var(--accent); z-index: 1; }
+  .gantt-legend { display: flex; gap: 16px; margin-bottom: 14px; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
+  .gantt-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .gantt-legend .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   @media (max-width: 700px) {
     #sidebar { width: 56px; min-width: 56px; }
     #sidebar-header, nav button span, #sync-info { display: none; }
@@ -114,6 +128,7 @@
   <nav>
     <button class="active" onclick="showSection('dashboard')"><span class="icon">🏠</span><span>Übersicht</span></button>
     <button onclick="showSection('meilensteine')"><span class="icon">🎯</span><span>Meilensteine</span></button>
+    <button onclick="showSection('gantt')"><span class="icon">📊</span><span>Gantt-Chart</span></button>
     <button onclick="showSection('termine')"><span class="icon">📅</span><span>Termine</span></button>
     <button onclick="showSection('todos')"><span class="icon">✅</span><span>To-Do</span></button>
     <button onclick="showSection('tagebuch')"><span class="icon">📓</span><span>Forschungstagebuch</span></button>
@@ -198,17 +213,18 @@ function esc(s) { if (!s) return ''; return String(s).replace(/&/g,'&amp;').repl
 let currentSection = 'dashboard';
 function showSection(s) {
   currentSection = s;
-  document.querySelectorAll('nav button').forEach((b,i) => b.classList.toggle('active', ['dashboard','meilensteine','termine','todos','tagebuch','kontakte'][i]===s));
+  document.querySelectorAll('nav button').forEach((b,i) => b.classList.toggle('active', ['dashboard','meilensteine','gantt','termine','todos','tagebuch','kontakte','literatur'][i]===s));
   renderCurrent();
 }
 function renderCurrent() { renderSection(currentSection); }
 function renderSection(s) {
-  const titles = {dashboard:'Übersicht',meilensteine:'Meilensteine',termine:'Termine & Interviews',todos:'To-Do Liste',tagebuch:'Forschungstagebuch',kontakte:'Kontaktliste',literatur:'📚 What to Read'};
+  const titles = {dashboard:'Übersicht',meilensteine:'Meilensteine',gantt:'📊 Gantt-Chart',termine:'Termine & Interviews',todos:'To-Do Liste',tagebuch:'Forschungstagebuch',kontakte:'Kontaktliste',literatur:'📚 What to Read'};
   document.getElementById('page-title').textContent = titles[s]||'';
   const actions = document.getElementById('topbar-actions'); actions.innerHTML = '';
   const content = document.getElementById('content');
   if (s==='dashboard') renderDashboard(content);
   else if (s==='meilensteine') { actions.innerHTML='<button class="btn btn-primary" onclick="openMeilensteinModal()">+ Meilenstein</button>'; renderMeilensteine(content); }
+  else if (s==='gantt') { renderGantt(content); }
   else if (s==='termine') { actions.innerHTML='<button class="btn btn-primary" onclick="openTerminModal()">+ Termin</button>'; renderTermine(content); }
   else if (s==='todos') { actions.innerHTML='<button class="btn btn-primary" onclick="openTodoModal()">+ Aufgabe</button>'; renderTodos(content); }
   else if (s==='tagebuch') { actions.innerHTML='<button class="btn btn-primary" onclick="openEintragModal()">+ Eintrag</button>'; renderTagebuch(content); }
@@ -249,7 +265,7 @@ function renderMeilensteine(el) {
   const sorted = [...data.meilensteine].sort((a,b)=>new Date(a.faellig||'9999')-new Date(b.faellig||'9999'));
   el.innerHTML = sorted.length===0?`<div class="card"><div class="empty-state"><div class="emoji">🎯</div><p>Füge deinen ersten Meilenstein hinzu!</p></div></div>`:
     sorted.map(m=>{const dc={abgeschlossen:'#10b981',in_bearbeitung:'#3d52a0',verzoegert:'#ef4444'}[m.status]||'#9ca3af';
-    return`<div class="milestone-item"><div class="milestone-dot" style="background:${dc}"></div><div class="milestone-body"><div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><div class="milestone-title">${esc(m.titel)}</div>${statusBadge(m.status)}</div>${m.beschreibung?`<div style="font-size:13px;color:var(--text-muted);margin-top:3px">${esc(m.beschreibung)}</div>`:''}<div class="milestone-meta">${m.faellig?`<span>📅 ${fmtDate(m.faellig)}</span>`:''} ${m.kategorie?`<span>🏷 ${esc(m.kategorie)}</span>`:''} <span>📊 ${m.fortschritt||0}%</span></div><div class="progress-bar"><div class="progress-fill" style="width:${m.fortschritt||0}%"></div></div></div><div class="actions"><button class="btn btn-sm btn-ghost" onclick="openMeilensteinModal('${m.id}')">✏</button><button class="btn btn-sm btn-danger" onclick="deleteItem('meilensteine','${m.id}')">🗑</button></div></div>`;}).join('');
+    return`<div class="milestone-item"><div class="milestone-dot" style="background:${dc}"></div><div class="milestone-body"><div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><div class="milestone-title">${esc(m.titel)}</div>${statusBadge(m.status)}</div>${m.beschreibung?`<div style="font-size:13px;color:var(--text-muted);margin-top:3px">${esc(m.beschreibung)}</div>`:''}<div class="milestone-meta">${m.start?`<span>▶ ${fmtDate(m.start)}</span>`:''} ${m.faellig?`<span>📅 ${fmtDate(m.faellig)}</span>`:''} ${m.kategorie?`<span>🏷 ${esc(m.kategorie)}</span>`:''} <span>📊 ${m.fortschritt||0}%</span></div><div class="progress-bar"><div class="progress-fill" style="width:${m.fortschritt||0}%"></div></div></div><div class="actions"><button class="btn btn-sm btn-ghost" onclick="openMeilensteinModal('${m.id}')">✏</button><button class="btn btn-sm btn-danger" onclick="deleteItem('meilensteine','${m.id}')">🗑</button></div></div>`;}).join('');
 }
 
 function openMeilensteinModal(id) {
@@ -258,6 +274,7 @@ function openMeilensteinModal(id) {
     <form class="form-grid" onsubmit="saveMeilenstein(event,'${id||''}')">
       <div class="form-group full"><label>Titel *</label><input name="titel" required value="${esc(m?.titel||'')}"></div>
       <div class="form-group full"><label>Beschreibung</label><textarea name="beschreibung">${esc(m?.beschreibung||'')}</textarea></div>
+      <div class="form-group"><label>Startdatum</label><input type="date" name="start" value="${m?.start||''}"></div>
       <div class="form-group"><label>Fälligkeitsdatum</label><input type="date" name="faellig" value="${m?.faellig||''}"></div>
       <div class="form-group"><label>Kategorie</label><input name="kategorie" value="${esc(m?.kategorie||'')}" placeholder="z.B. Schreiben, Empirie…"></div>
       <div class="form-group"><label>Status</label><select name="status">
@@ -273,9 +290,79 @@ function openMeilensteinModal(id) {
 
 async function saveMeilenstein(e, id) {
   e.preventDefault(); const f = new FormData(e.target);
-  const obj = {id:id||uid(),titel:f.get('titel'),beschreibung:f.get('beschreibung'),faellig:f.get('faellig')||null,kategorie:f.get('kategorie'),status:f.get('status'),fortschritt:parseInt(f.get('fortschritt'))||0};
+  const obj = {id:id||uid(),titel:f.get('titel'),beschreibung:f.get('beschreibung'),start:f.get('start')||null,faellig:f.get('faellig')||null,kategorie:f.get('kategorie'),status:f.get('status'),fortschritt:parseInt(f.get('fortschritt'))||0};
   const ok = await upsertItem('meilensteine',obj);
   if(ok){if(id){const i=data.meilensteine.findIndex(x=>x.id===id);data.meilensteine[i]=obj;}else data.meilensteine.push(obj);closeModal();renderMeilensteine(document.getElementById('content'));}
+}
+
+function renderGantt(el) {
+  const dc = { abgeschlossen: '#10b981', in_bearbeitung: '#3d52a0', verzoegert: '#ef4444', geplant: '#9ca3af' };
+  const withDate = data.meilensteine.filter(m => m.faellig);
+  const ohneDatum = data.meilensteine.filter(m => !m.faellig);
+
+  if (withDate.length === 0) {
+    el.innerHTML = `<div class="card"><div class="empty-state"><div class="emoji">📊</div><p>Noch keine Meilensteine mit Fälligkeitsdatum. Trage bei einem Meilenstein ein Fälligkeitsdatum ein, um ihn hier im Gantt-Chart zu sehen.</p></div></div>`;
+    return;
+  }
+
+  const items = withDate.map(m => {
+    const end = new Date(m.faellig + 'T12:00:00');
+    let start = m.start ? new Date(m.start + 'T12:00:00') : (m.created_at ? new Date(m.created_at) : new Date(end.getTime() - 14*86400000));
+    if (isNaN(start.getTime()) || start >= end) start = new Date(end.getTime() - 7*86400000);
+    return Object.assign({}, m, { start, end });
+  }).sort((a,b) => a.start - b.start);
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  let minDate = new Date(Math.min.apply(null, items.map(i=>i.start.getTime()).concat([today.getTime()])));
+  let maxDate = new Date(Math.max.apply(null, items.map(i=>i.end.getTime()).concat([today.getTime()])));
+  minDate.setDate(minDate.getDate() - 4);
+  maxDate.setDate(maxDate.getDate() + 10);
+
+  const totalDays = Math.max(1, Math.round((maxDate - minDate) / 86400000));
+  const dayWidth = totalDays > 500 ? 5 : totalDays > 300 ? 7 : totalDays > 150 ? 10 : 14;
+  const chartWidth = totalDays * dayWidth;
+
+  let months = [];
+  let cur = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+  while (cur <= maxDate) {
+    const x = Math.round((cur - minDate) / 86400000 * dayWidth);
+    months.push(`<div class="gantt-month-label" style="left:${x}px">${cur.toLocaleDateString('de-DE',{month:'short',year:'2-digit'})}</div>`);
+    cur = new Date(cur.getFullYear(), cur.getMonth()+1, 1);
+  }
+
+  const todayX = Math.round((today - minDate) / 86400000 * dayWidth);
+
+  const rows = items.map(m => {
+    const x = Math.round((m.start - minDate) / 86400000 * dayWidth);
+    const w = Math.max(dayWidth, Math.round((m.end - m.start) / 86400000 * dayWidth));
+    const color = dc[m.status] || '#9ca3af';
+    return `<div class="gantt-row">
+      <div class="gantt-label" title="${esc(m.titel)}">${esc(m.titel)}</div>
+      <div class="gantt-track" style="width:${chartWidth}px">
+        <div class="gantt-today" style="left:${todayX}px" title="Heute"></div>
+        <div class="gantt-bar" style="left:${x}px;width:${w}px;background:${color}33;border:1.5px solid ${color}">
+          <div class="gantt-bar-fill" style="width:${m.fortschritt||0}%;background:${color}"></div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="gantt-legend">
+      <span><span class="dot" style="background:#9ca3af"></span> Geplant</span>
+      <span><span class="dot" style="background:#3d52a0"></span> In Bearbeitung</span>
+      <span><span class="dot" style="background:#10b981"></span> Abgeschlossen</span>
+      <span><span class="dot" style="background:#ef4444"></span> Verzögert</span>
+      <span><span class="dot" style="background:var(--accent)"></span> Heute</span>
+    </div>
+    <div class="card">
+      <div class="gantt-wrap"><div class="gantt-inner" style="min-width:${chartWidth+220}px">
+        <div class="gantt-months">${months.join('')}</div>
+        ${rows}
+      </div></div>
+    </div>
+    ${ohneDatum.length ? `<div class="card"><div class="card-header"><h3>Ohne Fälligkeitsdatum (${ohneDatum.length})</h3></div>${ohneDatum.map(m=>`<div style="padding:6px 0;font-size:13px;border-bottom:1px solid var(--border)">${esc(m.titel)}</div>`).join('')}</div>` : ''}
+  `;
 }
 
 function typBadge(t){const m={'Interview':'badge-blue','Betreuungsgespräch':'badge-green','Konferenz':'badge-yellow','Sonstiges':'badge-gray'};return`<span class="badge ${m[t]||'badge-gray'}">${esc(t||'—')}</span>`;}
