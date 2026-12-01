@@ -246,9 +246,9 @@ const DISS = {
 };
 // Datenströme: key = Wert im Kontakt-Feld "Datenstrom", ms = Meilenstein-Code
 const STREAMS = [
-  { key: 'Dokumentenanalyse', ms: 'M2a', ziel: 20, einheit: 'Curricula', desc: 'Curricula & Modulhandbücher – 11 Bachelor, 9 Master. Inhaltlich-strukturierende Inhaltsanalyse.', icon: 'doc' },
+  { key: 'Dokumentenanalyse', ms: 'M2a', ziel: 0, einheit: 'recherchiert', desc: 'Curricula & Modulhandbücher von Bachelor, Master, CA-Kursen und Spezialisierungen. Inhaltlich-strukturierende Inhaltsanalyse.', icon: 'doc' },
   { key: 'Fokusgruppen', ms: 'M2b', ziel: 14, einheit: 'Lehrende', desc: '2 Fokusgruppen à 6–8 Lehrende, online via Zoom, ca. 90 Minuten.', icon: 'group' },
-  { key: 'ESM', ms: 'M2c', ziel: 40, einheit: 'Lernende', desc: 'Experience Sampling mit ESMira: Kursphase, 4 Wochen Post-Kurs, Follow-ups nach 2 & 6 Monaten.', icon: 'phone' },
+  { key: 'ESM', ms: 'M2c', ziel: 40, einheit: 'Lernende', desc: 'Qualitative Tagebuchstudie mit ExpiWell (signal-, intervall- und ereigniskontingent) mit 40 Lernenden.', icon: 'phone' },
   { key: 'Einzelinterviews', ms: 'M2d', ziel: 10, einheit: 'DGKP', desc: '8–10 leitfadengestützte Interviews mit DGKP, maximale Variation der Settings.', icon: 'mic' }
 ];
 const KATEGORIEN = ['Organisation','Empirie','Datenanalyse','Publikation','Schreiben'];
@@ -276,11 +276,12 @@ const SECTIONS = [
   { id: 'meilensteine', label: 'Meilensteine', icon: 'flag', eyebrow: 'Arbeitsplan', title: 'Meilen<i>steine</i>' },
   { id: 'gantt', label: 'Zeitplan', icon: 'chart', eyebrow: 'Gantt', title: 'Zeit<i>plan</i>' },
   { id: 'termine', label: 'Termine', icon: 'cal', eyebrow: 'Kalender', title: 'Termine & <i>Interviews</i>' },
+  { id: 'doku', label: 'Dokumente', icon: 'doc', eyebrow: 'M2a · Recherche-Checkliste', title: 'Dokumenten<i>analyse</i>' },
   { id: 'kontakte', label: 'Kontakte', icon: 'users', eyebrow: 'Rekrutierung', title: 'Teilnehmende & <i>Kontakte</i>' }
 ];
 document.getElementById('nav').innerHTML = SECTIONS.map(s=>`<button data-s="${s.id}" onclick="showSection('${s.id}')">${icon(s.icon)}<span>${s.label}</span></button>`).join('');
 
-let data = { meilensteine: [], termine: [], kontakte: [] };
+let data = { meilensteine: [], termine: [], kontakte: [], doku: [] };
 
 /* ---------- Supabase ---------- */
 function setSync(s) {
@@ -290,13 +291,14 @@ function setSync(s) {
 async function loadAll() {
   setSync('loading');
   try {
-    const [m, t, k] = await Promise.all([
+    const [m, t, k, d] = await Promise.all([
       sb.from('meilensteine').select('*').order('created_at'),
       sb.from('termine').select('*').order('datum'),
-      sb.from('kontakte').select('*').order('name')
+      sb.from('kontakte').select('*').order('name'),
+      sb.from('dokumentenanalyse').select('*').order('sort')
     ]);
-    data.meilensteine = m.data || []; data.termine = t.data || []; data.kontakte = k.data || [];
-    setSync(m.error || t.error || k.error ? 'error' : 'ok');
+    data.meilensteine = m.data || []; data.termine = t.data || []; data.kontakte = k.data || []; data.doku = d.data || [];
+    setSync(m.error || t.error || k.error || d.error ? 'error' : 'ok');
   } catch (e) { setSync('error'); console.error(e); }
 }
 async function upsertItem(table, obj) {
@@ -309,7 +311,7 @@ async function upsertItem(table, obj) {
 async function deleteItem(list, id) {
   if (!confirm('Wirklich löschen?')) return;
   setSync('loading');
-  const { error } = await sb.from(list).delete().eq('id', id);
+  const { error } = await sb.from(list === 'doku' ? 'dokumentenanalyse' : list).delete().eq('id', id);
   if (!error) { data[list] = data[list].filter(x => x.id !== id); renderCurrent(); }
   setSync(error ? 'error' : 'ok');
 }
@@ -352,9 +354,9 @@ function renderCurrent() {
   document.getElementById('page-eyebrow').textContent = s.eyebrow;
   document.getElementById('page-title').innerHTML = s.title;
   const act = document.getElementById('topbar-actions'), el = document.getElementById('content');
-  const add = { meilensteine: ['openMeilensteinModal()','Meilenstein'], termine: ['openTerminModal()','Termin'], kontakte: ['openKontaktModal()','Kontakt'] }[currentSection];
+  const add = { meilensteine: ['openMeilensteinModal()','Meilenstein'], termine: ['openTerminModal()','Termin'], kontakte: ['openKontaktModal()','Kontakt'], doku: ['openDokuModal()','Einheit'] }[currentSection];
   act.innerHTML = add ? `<button class="btn btn-primary" onclick="${add[0]}">${icon('plus').replace('<svg','<svg width="16" height="16"')} ${add[1]}</button>` : '';
-  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte })[currentSection](el);
+  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte, doku: renderDoku })[currentSection](el);
 }
 
 /* ---------- Dashboard ---------- */
@@ -438,13 +440,13 @@ function renderDashboard(el) {
 
   <div class="card-head" style="margin:22px 2px 12px"><h3>Vier <i>Datenströme</i> · Triangulation</h3><span class="num">M2a – M2d</span></div>
   <div class="streams">
-    ${STREAMS.map(st => { const s = streamStats(st); const n = st.key === 'Dokumentenanalyse' ? Math.round(s.prog / 100 * st.ziel) : s.done; const cells = Math.min(st.ziel, 40);
+    ${STREAMS.map(st => { const s = streamStats(st); const isDoc = st.key === 'Dokumentenanalyse'; const ziel = isDoc ? data.doku.length : st.ziel; const n = isDoc ? data.doku.filter(x => x.status === 'abgeschlossen').length : s.done; if (isDoc) { s.zug = data.doku.filter(x => x.status === 'in Arbeit').length; s.ang = 0; } const cells = Math.min(ziel, 40); st = { ...st, ziel };
       return `<div class="stream">
         <div class="top"><div class="ico">${icon(st.icon)}</div>${s.ms ? statusBadge(s.ms.status) : '<span class="badge b-gray">—</span>'}</div>
         <div><span class="num">${st.ms}</span><h4>${st.key === 'ESM' ? 'Experience Sampling' : st.key}</h4></div>
         <div class="desc">${st.desc}</div>
         <div class="dots">${Array.from({length: cells}, (_, i) => { const v = st.ziel > 40 ? i * st.ziel / 40 : i; return `<span class="${v < n ? 'on' : v < n + s.zug + s.ang ? 'mid' : ''}"></span>`; }).join('')}</div>
-        <div class="row"><span><b>${n}</b> / ${st.ziel} ${st.einheit}</span><span>${st.key === 'Dokumentenanalyse' ? 'geschätzt' : (s.zug + s.ang) + ' in Planung'}</span></div>
+        <div class="row"><span><b>${n}</b> / ${st.ziel} ${st.einheit}</span><span>${isDoc ? data.doku.filter(x => x.einschluss === 'ja').length + ' im Einschluss' : (s.zug + s.ang) + ' in Planung'}</span></div>
         <div class="bar"><div style="width:${s.prog}%"></div></div>
         <div class="row"><span>Fortschritt</span><b>${s.prog}%</b></div>
       </div>`; }).join('')}
@@ -617,6 +619,97 @@ async function saveKontakt(e, id) {
   e.preventDefault(); const f = new FormData(e.target);
   const obj = { id: id || uid(), name: f.get('name'), institution: f.get('institution'), funktion: f.get('funktion'), email: f.get('email'), telefon: f.get('telefon'), interview_status: f.get('interview_status'), interview_datum: f.get('interview_datum') || null, notiz: f.get('notiz') };
   if (await upsertItem('kontakte', obj)) { storeLocal('kontakte', obj, id); closeModal(); renderCurrent(); }
+}
+
+
+/* ---------- Dokumentenanalyse ---------- */
+const DOK_FIELDS = {
+  studienplan: ['Studienplan / Curriculum verfügbar', ['ja','nein','nur auf Anfrage','offen']],
+  modulhandbuch: ['Modulhandbuch verfügbar', ['ja','nein','nur auf Anfrage','offen']],
+  ca_nachweis: ['CA im Curriculum nachweisbar', ['ja','nein','unklar','offen']],
+  dokument: ['Dokument beschafft', ['ja','nein','angefordert','offen']],
+  anfrage: ['Anfrage an Hochschule nötig', ['ja','nein','offen']],
+  einschluss: ['Einschluss Dokumentenanalyse (F1)', ['ja','nein','offen']],
+  relevanz_esm: ['Relevanz ESM (CA-Format ≥ 2 ECTS)', ['ja','nein','offen']],
+  relevanz_fokus: ['Relevanz Fokusgruppe (Lehrende CA)', ['ja','nein','offen']],
+  status: ['Recherchestatus', ['offen','in Arbeit','abgeschlossen','nicht relevant']]
+};
+const DOK_KAT = ['Bachelor GuKP','Bachelor weitere','Master / Lehrgang','CA-Kurs','Spezialisierung §17'];
+let dFilter = { kat: 'Alle', prio: 'Alle', status: 'Alle', ca: 'Alle' }, dQuery = '';
+function ynBadge(v) {
+  if (!v) return '<span class="dim">—</span>';
+  const c = { ja: 'b-green', nein: 'b-red', 'nur auf Anfrage': 'b-orange', angefordert: 'b-orange', unklar: 'b-orange', offen: 'b-gray', abgeschlossen: 'b-green', 'in Arbeit': 'b-blue', 'nicht relevant': 'b-gray' }[v] || 'b-gray';
+  return `<span class="badge ${c}">${esc(v)}</span>`;
+}
+function dokList() {
+  return data.doku.filter(x => (dFilter.kat === 'Alle' || x.kategorie === dFilter.kat) && (dFilter.prio === 'Alle' || x.prio === dFilter.prio)
+    && (dFilter.status === 'Alle' || (x.status || 'offen') === dFilter.status) && (dFilter.ca === 'Alle' || (x.ca_nachweis || 'offen') === dFilter.ca)
+    && (!dQuery || [x.id, x.hochschule, x.studiengang, x.bundesland, x.notiz, x.naechster_schritt].join(' ').toLowerCase().includes(dQuery)));
+}
+function renderDoku(el) {
+  const D = data.doku, cnt = f => D.filter(f).length, tot = D.length || 1;
+  const abg = cnt(x => x.status === 'abgeschlossen');
+  const kpi = (lbl, v, sub) => `<div class="kpi"><div class="eyebrow">${lbl}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  const chips = (key, vals) => vals.map(v => `<button class="chip ${dFilter[key]===v?'on':''}" onclick="dFilter.${key}='${v}';renderCurrent()">${v === 'Alle' ? 'Alle' : esc(v)}</button>`).join('');
+  el.innerHTML = `
+    <div class="kpis">
+      ${kpi('Recherche', `${abg}<small> / ${D.length}</small>`, `${Math.round(abg / tot * 100)} % abgeschlossen · ${cnt(x => x.status === 'offen' || !x.status)} offen`)}
+      ${kpi('CA nachweisbar', `${cnt(x => x.ca_nachweis === 'ja')}<small> ja</small>`, `${cnt(x => x.ca_nachweis === 'nein')} nein · ${cnt(x => !x.ca_nachweis || x.ca_nachweis === 'offen' || x.ca_nachweis === 'unklar')} offen/unklar`)}
+      ${kpi('Dokumente', `${cnt(x => x.dokument === 'ja')}<small> beschafft</small>`, `${cnt(x => x.anfrage === 'ja')} Anfragen an Hochschulen nötig`)}
+      ${kpi('Einschluss F1', `${cnt(x => x.einschluss === 'ja')}`, `Prio A: ${cnt(x => x.prio === 'A')} · B: ${cnt(x => x.prio === 'B')} · C: ${cnt(x => x.prio === 'C')}`)}
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Fortschritt <i>nach Kategorie</i></h3><span class="num">Recherche abgeschlossen</span></div>
+      ${DOK_KAT.map(k => { const all = D.filter(x => x.kategorie === k), d = all.filter(x => x.status === 'abgeschlossen').length, p = all.length ? Math.round(d / all.length * 100) : 0;
+        return `<div style="display:grid;grid-template-columns:170px 1fr 80px;gap:14px;align-items:center;padding:7px 0"><div style="font-size:13px">${esc(k)}</div><div class="bar" style="height:8px"><div style="width:${p}%"></div></div><div style="font:12px var(--mono);color:var(--muted);text-align:right">${d}/${all.length}</div></div>`; }).join('')}
+    </div>
+    <div class="filters">${chips('kat', ['Alle', ...DOK_KAT])}</div>
+    <div class="filters">
+      <span class="eyebrow" style="margin-right:4px">Prio</span>${chips('prio', ['Alle','A','B','C'])}
+      <span class="eyebrow" style="margin:0 4px 0 12px">Status</span>${chips('status', ['Alle','offen','in Arbeit','abgeschlossen'])}
+      <span class="eyebrow" style="margin:0 4px 0 12px">CA</span>${chips('ca', ['Alle','ja','nein','offen','unklar'])}
+      <input class="search" style="margin:0 0 0 auto" placeholder="Hochschule, Studiengang…" value="${esc(dQuery)}" oninput="dQuery=this.value.toLowerCase();renderDokuTable()">
+    </div>
+    <div class="card" id="dtbl"></div>`;
+  renderDokuTable();
+}
+function renderDokuTable() {
+  const box = document.getElementById('dtbl'); if (!box) return;
+  const list = dokList();
+  box.innerHTML = !list.length ? '<div class="empty">Keine Einheiten in dieser Auswahl.</div>' : `<div class="num" style="margin-bottom:8px">${list.length} Einheiten</div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Hochschule · Studiengang</th><th>Abschluss</th><th>Curriculum</th><th>CA</th><th>Dokument</th><th>Einschluss</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map(x => `<tr style="cursor:pointer" onclick="openDokuModal('${esc(x.id)}')">
+      <td style="font:500 12px var(--mono);color:var(--orange);white-space:nowrap">${esc(x.id)}<div class="dim">Prio ${esc(x.prio || '—')}</div></td>
+      <td><strong>${esc(x.studiengang)}</strong><div class="muted" style="font-size:12px;margin-top:2px">${esc(x.hochschule)} · ${esc(x.bundesland || '')}</div>${x.naechster_schritt ? `<div style="font-size:12px;color:var(--orange-2);margin-top:4px">→ ${esc(x.naechster_schritt)}</div>` : ''}</td>
+      <td style="font-size:12.5px">${esc(x.abschluss || '—')}<div class="dim">${x.ects && x.ects !== 'k.A.' ? esc(x.ects) + ' ECTS' : ''}</div></td>
+      <td>${ynBadge(x.studienplan)}</td><td>${ynBadge(x.ca_nachweis)}</td><td>${ynBadge(x.dokument)}</td><td>${ynBadge(x.einschluss)}</td><td>${ynBadge(x.status)}</td>
+      <td><button class="btn-icon" onclick="event.stopPropagation();openDokuModal('${esc(x.id)}')">${icon('edit')}</button></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function openDokuModal(id) {
+  const x = id ? data.doku.find(d => d.id === id) : null;
+  const sel = k => `<div class="fg"><label>${DOK_FIELDS[k][0]}</label><select name="${k}"><option value="">—</option>${DOK_FIELDS[k][1].map(v => `<option ${x?.[k] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`;
+  const txt = (k, l, full) => `<div class="fg ${full ? 'full' : ''}"><label>${l}</label><input name="${k}" value="${esc(x?.[k])}"></div>`;
+  showModal(`<div class="eyebrow">${x ? esc(x.id) + ' · ' + esc(x.kategorie) + ' · Prio ' + esc(x.prio) : 'Analyseeinheit'}</div><h3>${x ? esc(x.studiengang) : 'Neue Einheit'}</h3>
+    ${x ? `<div style="font-size:13px;color:var(--muted);line-height:1.6;margin:-10px 0 18px;padding:12px 14px;background:var(--bg-2);border-radius:10px;border:1px solid var(--line)">
+      <div><b style="color:var(--text)">${esc(x.hochschule)}</b> · ${esc(x.bundesland || '')} · ${esc(x.abschluss || '')}${x.ects ? ' · ' + esc(x.ects) + ' ECTS' : ''}</div>
+      ${x.leitung ? `<div style="margin-top:6px">${esc(x.leitung)}</div>` : ''}${x.kontakt ? `<div class="dim">${esc(x.kontakt)}</div>` : ''}
+      ${x.url ? `<div style="margin-top:6px"><a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:var(--orange)">Website öffnen</a></div>` : ''}</div>` : ''}
+    <form class="form-grid" onsubmit="saveDoku(event,'${id ? esc(id) : ''}')">
+      ${x ? '' : `${txt('id','ID * (z. B. MA-67)')}<div class="fg"><label>Kategorie</label><select name="kategorie">${DOK_KAT.map(k=>`<option>${k}</option>`).join('')}</select></div>
+        <div class="fg"><label>Prio</label><select name="prio"><option>A</option><option>B</option><option>C</option></select></div>${txt('bundesland','Bundesland')}
+        ${txt('hochschule','Hochschule / Anbieter *',true)}${txt('studiengang','Studiengang / Kurs *',true)}${txt('abschluss','Abschluss')}${txt('ects','ECTS')}${txt('url','Quell-URL',true)}`}
+      ${sel('status')}<div class="fg"><label>Website geprüft am</label><input type="date" name="geprueft_am" value="${x?.geprueft_am || ''}"></div>
+      ${sel('studienplan')}${sel('modulhandbuch')}${sel('ca_nachweis')}${sel('dokument')}${sel('anfrage')}${sel('einschluss')}${sel('relevanz_esm')}${sel('relevanz_fokus')}
+      ${txt('dateiname','Dateiname / Ablageort',true)}${txt('beschaffungsweg','Beschaffungsweg',true)}${txt('naechster_schritt','Offener Punkt / nächster Schritt',true)}
+      <div class="fg full"><label>Notiz</label><textarea name="notiz">${esc(x?.notiz)}</textarea></div>
+      <div class="form-actions">${x ? `<button type="button" class="btn btn-ghost" style="margin-right:auto;color:var(--red)" onclick="closeModal();deleteItem('doku','${esc(x.id)}')">Löschen</button>` : ''}<button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button><button type="submit" class="btn btn-primary">Speichern</button></div>
+    </form>`);
+}
+async function saveDoku(e, id) {
+  e.preventDefault(); const f = new FormData(e.target); const obj = {};
+  for (const [k, v] of f.entries()) obj[k] = v === '' ? null : v;
+  if (id) obj.id = id; else { if (!obj.id || !obj.hochschule || !obj.studiengang) { alert('Bitte ID, Hochschule und Studiengang ausfüllen.'); return; } obj.sort = data.doku.length; }
+  if (await upsertItem('dokumentenanalyse', obj)) { storeLocal('doku', obj, id); closeModal(); renderCurrent(); }
 }
 
 /* ---------- Modal ---------- */
