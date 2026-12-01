@@ -1,11 +1,11 @@
 {
   "name": "Dissertationsmanager",
   "short_name": "Dissertation",
-  "description": "Persönliches Tool für Meilensteine, Termine, To-Dos, Forschungstagebuch und Kontakte",
+  "description": "Persönliches Tool für Meilensteine, Zeitplan, Termine und Kontakte der Dissertation",
   "start_url": "/dissertationsmanager/",
   "display": "standalone",
-  "background_color": "#1e2a5e",
-  "theme_color": "#2c3e7a",
+  "background_color": "#14181d",
+  "theme_color": "#14181d",
   "orientation": "any",
   "icons": [
     {
