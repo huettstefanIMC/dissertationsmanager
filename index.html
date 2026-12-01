@@ -293,6 +293,7 @@ const ICONS = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  report: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 17v-3M13 17v-5M16 17v-2"/>',
   book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H19v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H19v-3M8 7h7M8 10.5h5"/>'
 };
 function icon(n){ return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`; }
@@ -304,6 +305,7 @@ const SECTIONS = [
   { id: 'termine', label: 'Termine', icon: 'cal', eyebrow: 'Kalender', title: 'Termine & <i>Interviews</i>' },
   { id: 'pub', label: 'Publikationen', icon: 'book', eyebrow: 'Kumulative Dissertation', title: 'Publikations<i>planung</i>' },
   { id: 'doku', label: 'Dokumente', icon: 'doc', eyebrow: 'M2a · Recherche-Checkliste', title: 'Dokumenten<i>analyse</i>' },
+  { id: 'berichte', label: 'Berichte', icon: 'report', eyebrow: 'Export', title: 'Berichte als <i>PDF</i>' },
   { id: 'kontakte', label: 'Kontakte', icon: 'users', eyebrow: 'Rekrutierung', title: 'Teilnehmende & <i>Kontakte</i>' }
 ];
 document.getElementById('nav').innerHTML = SECTIONS.map(s=>`<button data-s="${s.id}" onclick="showSection('${s.id}')">${icon(s.icon)}<span>${s.label}</span></button>`).join('');
@@ -388,7 +390,7 @@ function renderCurrent() {
   const act = document.getElementById('topbar-actions'), el = document.getElementById('content');
   const add = { meilensteine: ['openMeilensteinModal()','Meilenstein'], termine: ['openTerminModal()','Termin'], kontakte: ['openKontaktModal()','Kontakt'], doku: ['openDokuModal()','Einheit'], pub: ['openPubModal()','Publikation'] }[currentSection];
   act.innerHTML = (add ? `<button class="btn btn-primary" onclick="${add[0]}">${icon('plus').replace('<svg','<svg width="16" height="16"')} ${add[1]}</button>` : '') + (currentSection === 'dashboard' ? '<button class="btn btn-ghost mobile-logout" onclick="logout()">Abmelden</button>' : '');
-  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte, doku: renderDoku, pub: renderPub })[currentSection](el);
+  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte, doku: renderDoku, pub: renderPub, berichte: renderBerichte })[currentSection](el);
 }
 
 /* ---------- Dashboard ---------- */
@@ -894,6 +896,200 @@ async function removeAuswahl(nr) {
 async function importJournals(list) {
   for (let i = 0; i < list.length; i += 200) { const { error } = await sb.from('journals').upsert(list.slice(i, i + 200)); if (error) return 'Fehler: ' + error.message; }
   return 'ok ' + list.length;
+}
+
+
+/* ---------- Berichte ---------- */
+const REPORTS = {
+  fortschritt: { t: 'Fortschrittsbericht', d: 'Gesamtstand für Betreuungsgespräche: Meilensteine, Datenströme, Dokumentenanalyse, Publikationen, nächste Termine.' },
+  meilensteine: { t: 'Arbeits- und Zeitplan', d: 'Alle Meilensteine mit Zeitraum, Status, Fortschritt und Zeitleiste.' },
+  erhebung: { t: 'Stand der Datenerhebung', d: 'Rekrutierung und Termine je Datenstrom, pseudonymisiert (nur IP-Nummern).' },
+  doku: { t: 'Dokumentenanalyse', d: 'Kennzahlen der Recherche-Checkliste und vollständige Tabelle der Analyseeinheiten.' },
+  pub: { t: 'Publikationsplanung', d: 'Strategie, Anforderungen, Pipeline mit Einreichketten und Journal-Shortlist.' }
+};
+let repSel = 'fortschritt', repOpt = { anlass: '', notiz: '', docFilter: 'Alle', inclStrat: true };
+function renderBerichte(el) {
+  el.innerHTML = `
+    <div class="streams" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">${Object.entries(REPORTS).map(([k, r]) => `
+      <div class="stream" style="cursor:pointer;${repSel === k ? 'border-color:rgba(255,158,27,.6);background:linear-gradient(180deg,rgba(255,158,27,.08),var(--card))' : ''}" onclick="repSel='${k}';renderCurrent()">
+        <div class="top"><div class="ico">${icon('report')}</div>${repSel === k ? '<span class="badge b-orange">Ausgewählt</span>' : ''}</div>
+        <h4>${r.t}</h4><div class="desc">${r.d}</div></div>`).join('')}</div>
+    <div class="card"><div class="card-head"><h3>Optionen</h3><span class="num">${REPORTS[repSel].t}</span></div>
+      <div class="form-grid">
+        <div class="fg"><label>Anlass / Empfänger:in</label><input id="rep-anlass" value="${esc(repOpt.anlass)}" placeholder="z. B. Betreuungsgespräch mit Prof. Müller" oninput="repOpt.anlass=this.value"></div>
+        ${repSel === 'doku' ? `<div class="fg"><label>Einheiten</label><select onchange="repOpt.docFilter=this.value">${['Alle','Prio A','Einschluss F1','Offen'].map(x => `<option ${repOpt.docFilter === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : '<div></div>'}
+        <div class="fg full"><label>Anmerkungen / Fragen (erscheinen im Bericht)</label><textarea placeholder="z. B. Fragen für das Gespräch, Entscheidungen, die anstehen" oninput="repOpt.notiz=this.value">${esc(repOpt.notiz)}</textarea></div>
+        <div class="form-actions" style="justify-content:space-between"><span class="dim" style="font-size:12.5px;align-self:center">Namen von Interviewpartner:innen erscheinen in keinem Bericht.</span>
+          <div style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="buildReport()">Vorschau aktualisieren</button><button class="btn btn-primary" onclick="exportReport()">${icon('report').replace('<svg','<svg width="16" height="16"')} Als PDF speichern</button></div></div>
+      </div></div>
+    <div class="card" style="padding:0;overflow:hidden;background:#e9e6e0"><iframe id="rep-frame" title="Berichtsvorschau" style="width:100%;height:1100px;border:0;display:block"></iframe></div>`;
+  buildReport();
+}
+const R_CSS = `
+@page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: #e9e6e0; }
+body { font: 10pt/1.5 'Inter', Arial, sans-serif; color: #1d232a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { background: #fff; max-width: 210mm; margin: 14px auto; padding: 18mm 16mm; box-shadow: 0 2px 18px rgba(0,0,0,.12); }
+@media print { html { background: #fff; } .page { margin: 0; padding: 0; box-shadow: none; max-width: none; } }
+.head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #1d232a; padding-bottom: 10px; margin-bottom: 18px; }
+.eyebrow { font: 500 7.5pt 'IBM Plex Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: #5b6770; }
+.eyebrow b { color: #e8890c; font-weight: 500; }
+h1 { font: 400 24pt/1.1 'Newsreader', Georgia, serif; margin: 6px 0 4px; letter-spacing: -.01em; }
+h1 i { color: #e8890c; } h1 b { font-weight: 600; }
+.sub { color: #5b6770; font-size: 9.5pt; max-width: 125mm; }
+.meta { text-align: right; font: 8pt 'IBM Plex Mono', monospace; color: #5b6770; line-height: 1.7; white-space: nowrap; }
+h2 { font: 400 14pt 'Newsreader', Georgia, serif; margin: 20px 0 8px; display: flex; align-items: baseline; gap: 8px; break-after: avoid; }
+h2 .n { font: 500 8pt 'IBM Plex Mono', monospace; color: #e8890c; }
+h2 i { color: #e8890c; }
+h3 { font: 600 10pt 'Inter', sans-serif; margin: 12px 0 4px; break-after: avoid; }
+p { margin: 4px 0; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 4px; }
+.kpi { border: 1px solid #d9dde1; border-radius: 6px; padding: 8px 10px; break-inside: avoid; }
+.kpi .v { font: 400 18pt/1.1 'Newsreader', Georgia, serif; margin: 3px 0 1px; }
+.kpi .v small { font-size: 10pt; color: #8a949c; }
+.kpi .l { font: 500 7pt 'IBM Plex Mono', monospace; letter-spacing: .1em; text-transform: uppercase; color: #5b6770; }
+.kpi .s { font-size: 8pt; color: #5b6770; }
+table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 8.5pt; }
+thead { display: table-header-group; }
+th { text-align: left; font: 500 7pt 'IBM Plex Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: #5b6770; border-bottom: 1px solid #1d232a; padding: 5px 6px; }
+td { padding: 5px 6px; border-bottom: 1px solid #e3e6e9; vertical-align: top; }
+tr { break-inside: avoid; }
+.code { font: 500 8pt 'IBM Plex Mono', monospace; color: #e8890c; white-space: nowrap; }
+.bar { height: 4px; background: #eceef0; border-radius: 2px; overflow: hidden; margin-top: 3px; min-width: 50px; }
+.bar > div { height: 100%; background: #e8890c; }
+.pill { display: inline-block; font: 500 7pt 'IBM Plex Mono', monospace; letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: 10px; border: 1px solid #c9ced3; color: #4a555e; white-space: nowrap; }
+.pill.g { border-color: #7cc5a5; color: #23784f; } .pill.o { border-color: #f0b25e; color: #a85f00; } .pill.b { border-color: #8db3db; color: #2c5d8f; } .pill.r { border-color: #e9a0a0; color: #a33a3a; }
+.box { border-left: 3px solid #e8890c; background: #fbf6ee; padding: 8px 12px; margin: 8px 0; white-space: pre-wrap; break-inside: avoid; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.card { border: 1px solid #d9dde1; border-radius: 6px; padding: 10px 12px; break-inside: avoid; margin-bottom: 8px; }
+.card .k { font: 500 7pt 'IBM Plex Mono', monospace; letter-spacing: .1em; text-transform: uppercase; color: #e8890c; }
+.card .t { font: 400 12pt/1.25 'Newsreader', Georgia, serif; margin: 3px 0 6px; }
+.small { font-size: 8.5pt; color: #5b6770; }
+.tl { position: relative; height: 0; margin: 8px 0 4px; }
+.foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #d9dde1; font: 7.5pt 'IBM Plex Mono', monospace; color: #8a949c; display: flex; justify-content: space-between; }
+.pb { break-before: page; }
+`;
+const rPill = (v, map) => { const c = (map || {})[v] || ({ ja: 'g', nein: 'r', abgeschlossen: 'g', 'in Arbeit': 'b', offen: '', 'nur auf Anfrage': 'o', angefordert: 'o', unklar: 'o' })[v] || ''; return v ? `<span class="pill ${c}">${esc(v)}</span>` : '<span class="small">—</span>'; };
+const rStatus = s => rPill((STATUS[s] || [s])[0], { 'Abgeschlossen': 'g', 'In Bearbeitung': 'b', 'Verzögert': 'r', 'Geplant': '' });
+const rKat = k => k ? `<span class="pill ${({ A: 'g', B: 'b', C: 'o', D: '', E: 'r', F: 'r' })[k] || ''}">Kat. ${esc(k)}</span>` : '';
+function rKpi(l, v, sm) { return `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sm || ''}</div></div>`; }
+function rMilestones() {
+  const ms = [...data.meilensteine].sort(msSort);
+  return `<table><thead><tr><th>Nr.</th><th>Meilenstein</th><th>Kategorie</th><th>Zeitraum</th><th>Status</th><th style="width:70px">Fortschritt</th></tr></thead><tbody>${ms.map(m => { const p = m.status === 'abgeschlossen' ? 100 : (m.fortschritt || 0);
+    return `<tr><td class="code">${esc(msCode(m.titel))}</td><td><b>${esc(msTitle(m.titel))}</b>${m.beschreibung ? `<div class="small">${esc(m.beschreibung)}</div>` : ''}</td><td>${esc(m.kategorie || '')}</td><td style="white-space:nowrap">${fmtDate(m.start)} – ${fmtDate(m.faellig)}</td><td>${rStatus(m.status)}</td><td>${p} %<div class="bar"><div style="width:${p}%"></div></div></td></tr>`; }).join('')}</tbody></table>`;
+}
+function rTimeline() {
+  const ms = [...data.meilensteine].filter(m => m.start || m.faellig).sort(msSort); if (!ms.length) return '';
+  const min = new Date(Math.min(...ms.map(m => +new Date(m.start || m.faellig)))); min.setDate(1);
+  const max = new Date(Math.max(...ms.map(m => +new Date(m.faellig || m.start)))); max.setMonth(max.getMonth() + 1, 1);
+  const pos = d => (new Date(d) - min) / (max - min) * 100, now = new Date();
+  const years = []; for (let y = min.getFullYear(); y <= max.getFullYear(); y++) years.push(y);
+  const col = { Organisation: '#8a949c', Empirie: '#e8890c', Datenanalyse: '#4f86c0', Publikation: '#2f9a6b', Schreiben: '#9a6fd0' };
+  return `<div style="position:relative;margin:10px 0 4px">${ms.map(m => { const a = pos(m.start || m.faellig), b = pos(m.faellig || m.start), c = col[m.kategorie] || '#8a949c', done = m.status === 'abgeschlossen';
+    return `<div style="display:grid;grid-template-columns:42mm 1fr;align-items:center;height:15px;font-size:7.5pt"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="code">${esc(msCode(m.titel))}</span> ${esc(msTitle(m.titel))}</div><div style="position:relative;height:9px;background:repeating-linear-gradient(90deg,#f3f4f5 0 1px,transparent 1px 8.33%)"><div style="position:absolute;top:0;bottom:0;left:${a}%;width:${Math.max(.8, b - a)}%;background:${done ? c : c + '40'};border:1px solid ${c};border-radius:3px"></div>${now >= min && now <= max ? `<div style="position:absolute;top:-3px;bottom:-3px;left:${pos(now)}%;width:1.5px;background:#1d232a"></div>` : ''}</div></div>`; }).join('')}
+    <div style="display:grid;grid-template-columns:42mm 1fr;font:7pt 'IBM Plex Mono',monospace;color:#8a949c;margin-top:3px"><span></span><div style="display:flex;justify-content:space-between">${years.map(y => `<span>${y}</span>`).join('')}</div></div>
+    <div class="small" style="margin-top:4px">Senkrechte Linie: heute (${fmtDate(new Date().toISOString().slice(0,10))}). Gefüllte Balken: abgeschlossen.</div></div>`;
+}
+function rStreams() {
+  return `<table><thead><tr><th>Datenstrom</th><th>Umfang laut Konzept</th><th>Stand</th><th>Status</th><th style="width:70px">Fortschritt</th></tr></thead><tbody>${STREAMS.map(st => { const m = findMs(st.ms); const ks = data.kontakte.filter(k => streamOf(k) === st.key); const p = m ? (m.status === 'abgeschlossen' ? 100 : m.fortschritt || 0) : 0;
+    const stand = st.key === 'Dokumentenanalyse' ? `${data.doku.filter(x => x.status === 'abgeschlossen').length} von ${data.doku.length} Einheiten recherchiert, ${data.doku.filter(x => x.einschluss === 'ja').length} im Einschluss` : `${ks.filter(k => k.interview_status === 'durchgeführt').length} durchgeführt, ${ks.filter(k => ['zugesagt','angefragt'].includes(k.interview_status)).length} zugesagt oder angefragt`;
+    return `<tr><td><span class="code">${st.ms}</span> <b>${st.key === 'ESM' ? 'Tagebuchstudie' : st.key}</b></td><td class="small">${esc(st.desc)}</td><td>${stand}</td><td>${m ? rStatus(m.status) : ''}</td><td>${p} %<div class="bar"><div style="width:${p}%"></div></div></td></tr>`; }).join('')}</tbody></table>`;
+}
+function ipOf(t) { const m = /IP\s?\d+/i.exec(t.titel || ''); return m ? m[0].toUpperCase().replace(/\s/, '') : null; }
+function rTermineSafe(list) {
+  return `<table><thead><tr><th>Datum</th><th>Termin</th><th>Typ</th><th>Format</th></tr></thead><tbody>${list.map(t => { const ip = ipOf(t); const title = ip ? `Einzelinterview ${ip}` : (t.typ === 'Interview' || t.typ === 'Fokusgruppe' ? (t.typ === 'Fokusgruppe' ? 'Fokusgruppe' : 'Interview') : t.titel);
+    const fmt = /zoom|teams|http/i.test(t.ort || '') ? 'Online' : (t.ort ? 'Vor Ort' : '—');
+    return `<tr><td style="white-space:nowrap">${fmtDT(t.datum)}</td><td>${esc(title)}</td><td>${esc(t.typ || '')}</td><td>${fmt}</td></tr>`; }).join('')}</tbody></table>`;
+}
+function rDokuKpis() {
+  const D = data.doku, c = f => D.filter(f).length, abg = c(x => x.status === 'abgeschlossen');
+  return `<div class="kpis">${rKpi('Recherche', `${abg}<small> / ${D.length}</small>`, `${D.length ? Math.round(abg / D.length * 100) : 0} % abgeschlossen`)}${rKpi('CA nachweisbar', `${c(x => x.ca_nachweis === 'ja')}<small> ja</small>`, `${c(x => x.ca_nachweis === 'nein')} nein · ${c(x => !x.ca_nachweis || ['offen','unklar'].includes(x.ca_nachweis))} offen/unklar`)}${rKpi('Dokumente', `${c(x => x.dokument === 'ja')}`, 'beschafft')}${rKpi('Einschluss F1', `${c(x => x.einschluss === 'ja')}`, `Prio A ${c(x => x.prio === 'A')} · B ${c(x => x.prio === 'B')} · C ${c(x => x.prio === 'C')}`)}</div>
+  <table><thead><tr><th>Kategorie</th><th>Einheiten</th><th>Recherche abgeschlossen</th><th>CA ja</th><th>Einschluss</th></tr></thead><tbody>${DOK_KAT.map(k => { const a = D.filter(x => x.kategorie === k), d = a.filter(x => x.status === 'abgeschlossen').length;
+    return `<tr><td><b>${esc(k)}</b></td><td>${a.length}</td><td>${d} (${a.length ? Math.round(d / a.length * 100) : 0} %)<div class="bar"><div style="width:${a.length ? d / a.length * 100 : 0}%"></div></div></td><td>${a.filter(x => x.ca_nachweis === 'ja').length}</td><td>${a.filter(x => x.einschluss === 'ja').length}</td></tr>`; }).join('')}</tbody></table>`;
+}
+function rPubs(full) {
+  const P = [...data.pubs].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  if (!P.length) return '<p class="small">Noch keine Publikationsvorhaben angelegt.</p>';
+  return P.map(p => { const z = jById(p.zieljournal), alts = (p.alternativen || '').split(',').map(x => jById(x.trim())).filter(Boolean);
+    return `<div class="card"><div class="k">${esc(p.meilenstein || '')} · ${esc(p.typ || '')} · ${esc(p.sprache || '')}</div><div class="t">${esc(p.titel)}</div>
+      ${p.fragestellung ? `<p class="small">${esc(p.fragestellung)}</p>` : ''}
+      <table style="margin-top:6px"><tbody>
+        <tr><td style="width:36mm" class="small">Status</td><td>${rPill(p.status, { Akzeptiert: 'g', Publiziert: 'g', Abgelehnt: 'r', Eingereicht: 'b', 'In Begutachtung': 'b', Revision: 'o' })}</td></tr>
+        <tr><td class="small">Zieljournal</td><td>${z ? `${esc(z.name)} ${rKat(z.kat)}` : '<span class="small">noch offen</span>'}</td></tr>
+        ${alts.length ? `<tr><td class="small">Einreichkette danach</td><td>${alts.map((a, i) => `${i + 2}. ${esc(a.name)} ${rKat(a.kat)}`).join('<br>')}</td></tr>` : ''}
+        ${p.datenbasis ? `<tr><td class="small">Datenbasis</td><td>${esc(p.datenbasis)}</td></tr>` : ''}
+        ${full && p.autor_innen ? `<tr><td class="small">Autor:innen</td><td>${esc(p.autor_innen)}</td></tr>` : ''}
+        <tr><td class="small">Einreichung</td><td>geplant ${fmtDate(p.einreichung_geplant)}${p.einreichung_ist ? ` · erfolgt ${fmtDate(p.einreichung_ist)}` : ''}${p.entscheidung ? ` · Entscheidung ${fmtDate(p.entscheidung)}` : ''}${p.doi ? ` · DOI ${esc(p.doi)}` : ''}</td></tr>
+        ${full && p.notizen ? `<tr><td class="small">Notizen</td><td>${esc(p.notizen)}</td></tr>` : ''}
+      </tbody></table></div>`; }).join('');
+}
+function rHead(title, sub) {
+  const today = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `<div class="head"><div><div class="eyebrow"><b>●</b> Dissertation · UMIT TIROL · Dr. phil. Pflegewissenschaft</div><h1>${title}</h1><div class="sub">${sub}</div></div>
+    <div class="meta">Stefan Hütt, BSc, MSc<br>Stand ${today}${repOpt.anlass ? `<br>${esc(repOpt.anlass)}` : ''}</div></div>`;
+}
+function rFoot() { return `<div class="foot"><span>Clinical Assessment in der Pflege · Dissertationsmanager</span><span>Erstellt am ${new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>`; }
+function rNotes() { return repOpt.notiz.trim() ? `<h2><span class="n">●</span>Anmerkungen und <i>Fragen</i></h2><div class="box">${esc(repOpt.notiz.trim())}</div>` : ''; }
+function reportBody(k) {
+  const now = new Date();
+  const ms = [...data.meilensteine].sort(msSort);
+  const sub = 'Clinical Assessment in der Pflege im Spannungsfeld von Lehre, Lernen und Anwendung';
+  let n = 0; const H = (a, b) => `<h2><span class="n">${String(++n).padStart(2, '0')}</span>${a}${b ? `<i>${b}</i>` : ''}</h2>`;
+  if (k === 'fortschritt') {
+    const up = data.termine.filter(t => new Date(t.datum) >= now).sort((a, b) => new Date(a.datum) - new Date(b.datum)).slice(0, 8);
+    const next = ms.filter(m => m.status !== 'abgeschlossen' && m.faellig).sort((a, b) => new Date(a.faellig) - new Date(b.faellig))[0];
+    const late = ms.filter(m => m.status !== 'abgeschlossen' && m.faellig && daysUntil(m.faellig) < 0);
+    const stale = ms.filter(m => m.status === 'geplant' && m.start && new Date(m.start) <= now);
+    const ivDone = data.kontakte.filter(k => k.interview_status === 'durchgeführt').length;
+    return rHead('Fortschritts<i>bericht</i>', sub) + rNotes() +
+      H('Überblick') + `<div class="kpis">${rKpi('Gesamtfortschritt', overallProgress() + '<small> %</small>', 'gewichtet nach Dauer')}${rKpi('Meilensteine', `${ms.filter(m => m.status === 'abgeschlossen').length}<small> / ${ms.length}</small>`, 'abgeschlossen')}${rKpi('Nächste Deadline', next ? daysUntil(next.faellig) + '<small> Tage</small>' : '—', next ? esc(msCode(next.titel)) + ' · ' + fmtDate(next.faellig) : '')}${rKpi('Interviews', ivDone, 'durchgeführt')}</div>
+      <p class="small" style="margin-top:6px">Aktuelle Phase: ${esc(currentPhase())} · Format: ${DISS.format} · Betreuung: ${DISS.betreuung}</p>` +
+      H('Zeit', 'plan') + rTimeline() +
+      H('Meilen', 'steine') + rMilestones() +
+      (late.length || stale.length ? `<h3>Abweichungen</h3><ul style="margin-left:16px">${late.map(m => `<li>${esc(msCode(m.titel))} ${esc(msTitle(m.titel))}: Fälligkeit ${fmtDate(m.faellig)} überschritten.</li>`).join('')}${stale.map(m => `<li>${esc(msCode(m.titel))} ${esc(msTitle(m.titel))}: Start ${fmtDate(m.start)}, Status noch „Geplant“.</li>`).join('')}</ul>` : '') +
+      H('Daten', 'erhebung') + rStreams() +
+      H('Dokumenten', 'analyse') + rDokuKpis() +
+      H('Publikations', 'planung') + rPubs(false) +
+      H('Nächste ', 'Termine') + (up.length ? rTermineSafe(up) : '<p class="small">Keine anstehenden Termine.</p>') + rFoot();
+  }
+  if (k === 'meilensteine') return rHead('Arbeits- und <i>Zeitplan</i>', sub) + rNotes() + H('Zeit', 'leiste') + rTimeline() + H('Meilen', 'steine') + rMilestones() + rFoot();
+  if (k === 'erhebung') {
+    const iv = data.termine.filter(t => ['Interview','Fokusgruppe'].includes(t.typ) || ipOf(t)).sort((a, b) => new Date(a.datum) - new Date(b.datum));
+    return rHead('Stand der <i>Datenerhebung</i>', sub) + rNotes() + H('Daten', 'ströme') + rStreams() +
+      H('Erhebungs', 'termine') + (iv.length ? rTermineSafe(iv) : '<p class="small">Keine Termine.</p>') +
+      `<p class="small" style="margin-top:8px">Pseudonymisiert: Interviewpartner:innen erscheinen nur mit IP-Nummer.</p>` + rFoot();
+  }
+  if (k === 'doku') {
+    const f = { 'Alle': () => true, 'Prio A': x => x.prio === 'A', 'Einschluss F1': x => x.einschluss === 'ja', 'Offen': x => x.status !== 'abgeschlossen' }[repOpt.docFilter];
+    const L = data.doku.filter(f);
+    return rHead('Dokumenten<i>analyse</i>', 'Recherche-Checkliste der Analyseeinheiten (M2a) · ' + esc(repOpt.docFilter)) + rNotes() + H('Kenn', 'zahlen') + rDokuKpis() +
+      H('Analyse', 'einheiten') + `<table><thead><tr><th>ID</th><th>Hochschule · Studiengang</th><th>Abschluss</th><th>Curriculum</th><th>CA</th><th>Dokument</th><th>Einschluss</th><th>Status</th></tr></thead><tbody>${L.map(x => `<tr><td class="code">${esc(x.id)}</td><td><b>${esc(x.studiengang)}</b><div class="small">${esc(x.hochschule)} · ${esc(x.bundesland || '')}</div>${x.naechster_schritt ? `<div class="small" style="color:#a85f00">→ ${esc(x.naechster_schritt)}</div>` : ''}</td><td>${esc(x.abschluss || '')}${x.ects && x.ects !== 'k.A.' ? `<div class="small">${esc(x.ects)} ECTS</div>` : ''}</td><td>${rPill(x.studienplan)}</td><td>${rPill(x.ca_nachweis)}</td><td>${rPill(x.dokument)}</td><td>${rPill(x.einschluss)}</td><td>${rPill(x.status)}</td></tr>`).join('')}</tbody></table>` + rFoot();
+  }
+  if (k === 'pub') {
+    const A = data.auswahl.map(a => ({ ...a, j: jById(a.nr) })).filter(a => a.j).sort((a, b) => (a.prio || 'z').localeCompare(b.prio || 'z'));
+    return rHead('Publikations<i>planung</i>', sub + ' · kumulative Dissertation') + rNotes() +
+      (data.settings.publikationsstrategie ? H('Strate', 'gie') + `<div class="box">${esc(data.settings.publikationsstrategie)}</div>` : '') +
+      (data.settings.anforderungen ? H('Anforderungen ', 'UMIT') + `<div class="box" style="border-color:#5b6770;background:#f4f5f6">${esc(data.settings.anforderungen)}</div>` : '') +
+      H('Publikations', 'vorhaben') + rPubs(true) +
+      H('Journal-', 'Shortlist') + `<table><thead><tr><th>Journal</th><th>Kat.</th><th>Eignung</th><th>Prio</th><th>Sprache</th><th>Notiz</th></tr></thead><tbody>${A.map(a => `<tr><td><b>${esc(a.j.name)}</b><div class="small">${esc(a.j.verlag || '')}${a.j.issn ? ' · ISSN ' + esc(a.j.issn) : ''}</div></td><td>${rKat(a.j.kat)}</td><td>${esc(a.eignung || '')}</td><td>${esc(a.prio || '')}</td><td>${esc(a.sprache || '')}</td><td class="small">${esc(a.notiz || '')}</td></tr>`).join('')}</tbody></table>
+      <p class="small">Kategorien laut Anlage 1 des Merkblatts zu kumulativen Dissertationen (AGFE, UMIT TIROL); Einstufungen laut Anlage 2, Stand 01.07.2026.</p>` + rFoot();
+  }
+  return '';
+}
+function reportHTML() {
+  const today = new Date().toISOString().slice(0, 10);
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${today} ${REPORTS[repSel].t} Dissertation Hütt</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+    <style>${R_CSS}</style></head><body><div class="page">${reportBody(repSel)}</div></body></html>`;
+}
+function buildReport() { const f = document.getElementById('rep-frame'); if (f) f.srcdoc = reportHTML(); }
+function exportReport() {
+  const f = document.getElementById('rep-frame');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS || !f) { const w = window.open('', '_blank'); if (!w) { alert('Bitte Pop-ups erlauben.'); return; } w.document.write(reportHTML()); w.document.close(); setTimeout(() => w.print(), 900); return; }
+  f.srcdoc = reportHTML();
+  f.onload = () => { f.onload = null; setTimeout(() => { try { f.contentWindow.document.fonts.ready.then(() => { f.contentWindow.focus(); f.contentWindow.print(); }); } catch (e) { f.contentWindow.print(); } }, 300); };
 }
 
 /* ---------- Modal ---------- */
