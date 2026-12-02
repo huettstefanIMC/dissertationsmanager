@@ -204,7 +204,9 @@
     #sidebar { width: 100%; min-width: 0; flex-direction: row; border-right: none; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
     #brand, #sync-info { display: none; }
     .mobile-logout { display: inline-flex; }
-    nav { flex-direction: row; justify-content: space-around; padding: 6px; }
+    nav { flex-direction: row; justify-content: flex-start; padding: 6px; overflow-x: auto; gap: 2px; }
+    nav button { width: auto; min-width: 64px; flex-shrink: 0; }
+    .grid-2 { grid-template-columns: 1fr !important; }
     nav button { flex-direction: column; gap: 4px; font-size: 10.5px; padding: 8px 4px; align-items: center; }
     #topbar { padding: calc(14px + env(safe-area-inset-top)) 18px 4px; }
     #page-title { font-size: 26px; }
@@ -303,6 +305,7 @@ const SECTIONS = [
   { id: 'meilensteine', label: 'Meilensteine', icon: 'flag', eyebrow: 'Arbeitsplan', title: 'Meilen<i>steine</i>' },
   { id: 'gantt', label: 'Zeitplan', icon: 'chart', eyebrow: 'Gantt', title: 'Zeit<i>plan</i>' },
   { id: 'termine', label: 'Termine', icon: 'cal', eyebrow: 'Kalender', title: 'Termine & <i>Interviews</i>' },
+  { id: 'iv', label: 'Interviews', icon: 'mic', eyebrow: 'M2d · Pseudonymisiert', title: 'Einzel<i>interviews</i>' },
   { id: 'pub', label: 'Publikationen', icon: 'book', eyebrow: 'Kumulative Dissertation', title: 'Publikations<i>planung</i>' },
   { id: 'doku', label: 'Dokumente', icon: 'doc', eyebrow: 'M2a · Recherche-Checkliste', title: 'Dokumenten<i>analyse</i>' },
   { id: 'berichte', label: 'Berichte', icon: 'report', eyebrow: 'Export', title: 'Berichte als <i>PDF</i>' },
@@ -310,7 +313,7 @@ const SECTIONS = [
 ];
 document.getElementById('nav').innerHTML = SECTIONS.map(s=>`<button data-s="${s.id}" onclick="showSection('${s.id}')">${icon(s.icon)}<span>${s.label}</span></button>`).join('');
 
-let data = { meilensteine: [], termine: [], kontakte: [], doku: [], journals: [], auswahl: [], pubs: [], settings: {} };
+let data = { meilensteine: [], termine: [], kontakte: [], doku: [], journals: [], auswahl: [], pubs: [], settings: {}, iv: [] };
 
 /* ---------- Supabase ---------- */
 function setSync(s) {
@@ -320,7 +323,7 @@ function setSync(s) {
 async function loadAll() {
   setSync('loading');
   try {
-    const [m, t, k, d, jn, ja, pb, st] = await Promise.all([
+    const [m, t, k, d, jn, ja, pb, st, iv] = await Promise.all([
       sb.from('meilensteine').select('*').order('created_at'),
       sb.from('termine').select('*').order('datum'),
       sb.from('kontakte').select('*').order('name'),
@@ -328,9 +331,10 @@ async function loadAll() {
       sb.from('journals').select('*').order('nr'),
       sb.from('journal_auswahl').select('*'),
       sb.from('publikationen').select('*').order('sort'),
-      sb.from('diss_settings').select('*')
+      sb.from('diss_settings').select('*'),
+      sb.from('interviews').select('*').order('ip')
     ]);
-    data.meilensteine = m.data || []; data.termine = t.data || []; data.kontakte = k.data || []; data.doku = d.data || []; data.journals = jn.data || []; data.auswahl = ja.data || []; data.pubs = pb.data || []; data.settings = Object.fromEntries((st.data || []).map(x => [x.key, x.value]));
+    data.meilensteine = m.data || []; data.termine = t.data || []; data.kontakte = k.data || []; data.doku = d.data || []; data.journals = jn.data || []; data.auswahl = ja.data || []; data.pubs = pb.data || []; data.iv = iv.data || []; data.settings = Object.fromEntries((st.data || []).map(x => [x.key, x.value]));
     setSync(m.error || t.error || k.error || d.error ? 'error' : 'ok');
   } catch (e) { setSync('error'); console.error(e); }
 }
@@ -388,9 +392,9 @@ function renderCurrent() {
   document.getElementById('page-eyebrow').textContent = s.eyebrow;
   document.getElementById('page-title').innerHTML = s.title;
   const act = document.getElementById('topbar-actions'), el = document.getElementById('content');
-  const add = { meilensteine: ['openMeilensteinModal()','Meilenstein'], termine: ['openTerminModal()','Termin'], kontakte: ['openKontaktModal()','Kontakt'], doku: ['openDokuModal()','Einheit'], pub: ['openPubModal()','Publikation'] }[currentSection];
+  const add = { meilensteine: ['openMeilensteinModal()','Meilenstein'], termine: ['openTerminModal()','Termin'], kontakte: ['openKontaktModal()','Kontakt'], doku: ['openDokuModal()','Einheit'], pub: ['openPubModal()','Publikation'], iv: ['openIvModal()','Interview'] }[currentSection];
   act.innerHTML = (add ? `<button class="btn btn-primary" onclick="${add[0]}">${icon('plus').replace('<svg','<svg width="16" height="16"')} ${add[1]}</button>` : '') + (currentSection === 'dashboard' ? '<button class="btn btn-ghost mobile-logout" onclick="logout()">Abmelden</button>' : '');
-  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte, doku: renderDoku, pub: renderPub, berichte: renderBerichte })[currentSection](el);
+  ({ dashboard: renderDashboard, meilensteine: renderMeilensteine, gantt: renderGantt, termine: renderTermine, kontakte: renderKontakte, doku: renderDoku, pub: renderPub, berichte: renderBerichte, iv: renderIv })[currentSection](el);
 }
 
 /* ---------- Dashboard ---------- */
@@ -939,8 +943,8 @@ h1 { font: 400 24pt/1.1 'Newsreader', Georgia, serif; margin: 6px 0 4px; letter-
 h1 i { color: #e8890c; } h1 b { font-weight: 600; }
 .sub { color: #5b6770; font-size: 9.5pt; max-width: 125mm; }
 .meta { text-align: right; font: 8pt 'IBM Plex Mono', monospace; color: #5b6770; line-height: 1.7; white-space: nowrap; }
-h2 { font: 400 14pt 'Newsreader', Georgia, serif; margin: 20px 0 8px; display: flex; align-items: baseline; gap: 8px; break-after: avoid; }
-h2 .n { font: 500 8pt 'IBM Plex Mono', monospace; color: #e8890c; }
+h2 { font: 400 14pt 'Newsreader', Georgia, serif; margin: 20px 0 8px; break-after: avoid; }
+h2 .n { font: 500 8pt 'IBM Plex Mono', monospace; color: #e8890c; margin-right: 8px; vertical-align: 2px; }
 h2 i { color: #e8890c; }
 h3 { font: 600 10pt 'Inter', sans-serif; margin: 12px 0 4px; break-after: avoid; }
 p { margin: 4px 0; }
@@ -1057,7 +1061,7 @@ function reportBody(k) {
   if (k === 'erhebung') {
     const iv = data.termine.filter(t => ['Interview','Fokusgruppe'].includes(t.typ) || ipOf(t)).sort((a, b) => new Date(a.datum) - new Date(b.datum));
     return rHead('Stand der <i>Datenerhebung</i>', sub) + rNotes() + H('Daten', 'ströme') + rStreams() +
-      H('Erhebungs', 'termine') + (iv.length ? rTermineSafe(iv) : '<p class="small">Keine Termine.</p>') +
+      (data.iv.length ? H('Einzel', 'interviews') + rInterviews() : '') + H('Erhebungs', 'termine') + (iv.length ? rTermineSafe(iv) : '<p class="small">Keine Termine.</p>') +
       `<p class="small" style="margin-top:8px">Pseudonymisiert: Interviewpartner:innen erscheinen nur mit IP-Nummer.</p>` + rFoot();
   }
   if (k === 'doku') {
@@ -1092,6 +1096,88 @@ function exportReport() {
   f.onload = () => { f.onload = null; setTimeout(() => { try { f.contentWindow.document.fonts.ready.then(() => { f.contentWindow.focus(); f.contentWindow.print(); }); } catch (e) { f.contentWindow.print(); } }, 300); };
 }
 
+
+/* ---------- Interviews (pseudonymisiert) ---------- */
+const IV_STEPS = [['transkript_geprueft','Transkript geprüft'],['pseudonymisiert','Pseudonymisiert'],['in_maxqda','In MAXQDA'],['kodiert','Kodiert']];
+const IV_MODUS = ['Video (Zoom)','Video (MS Teams)','Telefon','persönlich','Sonstiges'];
+function ivStats() {
+  const I = data.iv, dur = I.map(x => x.dauer_min).filter(Boolean), tot = dur.reduce((a, b) => a + b, 0);
+  return { n: I.length, tot, avg: dur.length ? Math.round(tot / dur.length) : 0, min: dur.length ? Math.min(...dur) : 0, max: dur.length ? Math.max(...dur) : 0 };
+}
+function renderIv(el) {
+  const I = [...data.iv].sort((a, b) => a.ip.localeCompare(b.ip, 'de', { numeric: true })), S = ivStats();
+  const by = f => I.reduce((m, x) => { const k = f(x) || 'nicht angegeben'; m[k] = (m[k] || 0) + 1; return m; }, {});
+  const set = by(x => x.setting), mod = by(x => x.modus);
+  const stepDone = k => I.filter(x => x[k]).length;
+  const bars = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div style="display:grid;grid-template-columns:130px 1fr 28px;gap:10px;align-items:center;padding:4px 0;font-size:13px"><span>${esc(k)}</span><div class="bar" style="height:8px"><div style="width:${v / Math.max(1, I.length) * 100}%"></div></div><span class="num" style="text-align:right">${v}</span></div>`).join('');
+  el.innerHTML = `
+    <div class="card" style="border-color:rgba(255,158,27,.35);padding:14px 18px;font-size:13px;color:var(--muted);line-height:1.55">
+      <b style="color:var(--orange-2)">Pseudonymisiert.</b> Hier stehen nur Pseudonyme (IP-Codes). Die Zuordnungsliste mit Klarnamen und Kontaktdaten bleibt laut Forschungskonzept und Ethikfreigabe getrennt und verschlüsselt außerhalb des Managers.</div>
+    <div class="kpis">
+      <div class="kpi"><div class="eyebrow">Interviews</div><div class="v">${S.n}<small> / 8–10</small></div><div class="s">geführt laut Liste</div></div>
+      <div class="kpi"><div class="eyebrow">Material</div><div class="v">${Math.floor(S.tot / 60)}<small> h ${S.tot % 60} min</small></div><div class="s">Audiomaterial gesamt</div></div>
+      <div class="kpi"><div class="eyebrow">Dauer</div><div class="v">${S.avg}<small> min</small></div><div class="s">Durchschnitt · ${S.min}–${S.max} min</div></div>
+      <div class="kpi"><div class="eyebrow">Kodiert</div><div class="v">${stepDone('kodiert')}<small> / ${S.n}</small></div><div class="s">${stepDone('in_maxqda')} in MAXQDA importiert</div></div>
+    </div>
+    <div class="grid-2" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="card"><div class="card-head"><h3>Settings <i>(Variation)</i></h3></div>${bars(set) || '<div class="empty">—</div>'}</div>
+      <div class="card"><div class="card-head"><h3>Modus</h3></div>${bars(mod) || '<div class="empty">—</div>'}</div>
+      <div class="card"><div class="card-head"><h3>Aufbereitung</h3><span class="num">bis zur Kodierung</span></div>${IV_STEPS.map(([k, l]) => { const d = stepDone(k); return `<div style="display:grid;grid-template-columns:130px 1fr 40px;gap:10px;align-items:center;padding:4px 0;font-size:13px"><span>${l}</span><div class="bar" style="height:8px"><div style="width:${S.n ? d / S.n * 100 : 0}%"></div></div><span class="num" style="text-align:right">${d}/${S.n}</span></div>`; }).join('')}</div>
+    </div>
+    <div class="card">${!I.length ? '<div class="empty">Noch keine Interviews erfasst.</div>' : `<div class="table-wrap"><table><thead><tr><th>Code</th><th>Setting</th><th>Einverständnis</th><th>Interview</th><th>Dauer</th><th>Modus</th><th>Dateien</th>${IV_STEPS.map(([, l]) => `<th style="text-align:center">${l.replace(' ', '<br>')}</th>`).join('')}<th></th></tr></thead><tbody>
+      ${I.map(x => `<tr style="cursor:pointer" onclick="openIvModal('${esc(x.ip)}')"><td style="font:500 13px var(--mono);color:var(--orange)">${esc(x.ip)}</td><td>${esc(x.setting || '—')}${x.anmerkung ? `<div class="dim" style="font-size:12px">${esc(x.anmerkung)}</div>` : ''}</td>
+        <td style="white-space:nowrap">${fmtDate(x.einverstaendnis)}</td><td style="white-space:nowrap">${fmtDate(x.datum)}</td><td>${x.dauer_min ? x.dauer_min + ' min' : '—'}</td><td style="font-size:12.5px">${esc(x.modus || '—')}</td>
+        <td style="font:11px var(--mono);color:var(--dim);line-height:1.6">Audio ${esc(x.audio || '—')}<br>Transkript ${esc(x.transkript || '—')}<br>MAXQDA ${esc(x.maxqda || '—')}</td>
+        ${IV_STEPS.map(([k]) => `<td style="text-align:center" onclick="event.stopPropagation();toggleIv('${esc(x.ip)}','${k}')"><span style="display:inline-flex;width:20px;height:20px;border-radius:6px;align-items:center;justify-content:center;border:1px solid ${x[k] ? 'var(--green)' : 'var(--line-2)'};background:${x[k] ? 'rgba(95,195,154,.18)' : 'transparent'};color:var(--green);cursor:pointer">${x[k] ? '✓' : ''}</span></td>`).join('')}
+        <td><button class="btn-icon" onclick="event.stopPropagation();openIvModal('${esc(x.ip)}')">${icon('edit')}</button></td></tr>`).join('')}
+    </tbody></table></div>`}</div>
+    ${S.n ? `<div class="dim" style="font-size:12.5px;margin:4px 2px">Einverständnis bei allen ${I.filter(x => x.einverstaendnis).length === S.n ? 'dokumentiert' : 'noch nicht vollständig dokumentiert (' + I.filter(x => !x.einverstaendnis).map(x => x.ip).join(', ') + ')'}. Tipp: Häkchen direkt in der Tabelle anklicken.</div>` : ''}`;
+}
+async function toggleIv(ip, k) {
+  const x = data.iv.find(i => i.ip === ip); const v = !x[k];
+  setSync('loading'); const { error } = await sb.from('interviews').update({ [k]: v }).eq('ip', ip); setSync(error ? 'error' : 'ok');
+  if (!error) { x[k] = v; renderCurrent(); }
+}
+function openIvModal(ip) {
+  const x = ip ? data.iv.find(i => i.ip === ip) : null;
+  const next = 'IP' + String((data.iv.map(i => parseInt(i.ip.replace(/\D/g, '')) || 0).reduce((a, b) => Math.max(a, b), 0)) + 1).padStart(2, '0');
+  showModal(`<div class="eyebrow">Einzelinterview · pseudonymisiert</div><h3>${x ? esc(x.ip) : 'Neues Interview'}</h3>
+    <form class="form-grid" onsubmit="saveIv(event,'${x ? esc(x.ip) : ''}')">
+      ${x ? '' : `<div class="fg"><label>Pseudonym (Code) *</label><input name="ip" required value="${next}"></div>`}
+      <div class="fg ${x ? 'full' : ''}"><label>Setting (ohne Institutionsnamen)</label><input name="setting" value="${esc(x?.setting)}" placeholder="z. B. Intensiv, Notfall, Langzeitpflege"></div>
+      <div class="fg"><label>Einverständnis erhalten am</label><input type="date" name="einverstaendnis" value="${x?.einverstaendnis || ''}"></div>
+      <div class="fg"><label>Datum Interview</label><input type="date" name="datum" value="${x?.datum || ''}"></div>
+      <div class="fg"><label>Dauer (Min.)</label><input type="number" min="0" name="dauer_min" value="${x?.dauer_min ?? ''}"></div>
+      <div class="fg"><label>Modus / Ort</label><select name="modus"><option value="">—</option>${IV_MODUS.map(m => `<option ${x?.modus === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div class="fg"><label>Audiodatei (PLAUD)</label><input name="audio" value="${esc(x?.audio)}"></div>
+      <div class="fg"><label>Transkript-Dateiname</label><input name="transkript" value="${esc(x?.transkript)}"></div>
+      <div class="fg"><label>MAXQDA-Fall-ID</label><input name="maxqda" value="${esc(x?.maxqda)}"></div>
+      <div class="fg full"><label>Anmerkungen (keine personenbezogenen Daten)</label><textarea name="anmerkung">${esc(x?.anmerkung)}</textarea></div>
+      <div class="fg full"><label>Aufbereitung</label><div style="display:flex;gap:8px;flex-wrap:wrap">${IV_STEPS.map(([k, l]) => `<label class="chip ${x?.[k] ? 'on' : ''}" style="text-transform:none;letter-spacing:0;font:500 12px var(--sans);display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="${k}" ${x?.[k] ? 'checked' : ''} style="width:auto;accent-color:var(--orange)">${l}</label>`).join('')}</div></div>
+      <div class="form-actions">${x ? `<button type="button" class="btn btn-ghost" style="margin-right:auto;color:var(--red)" onclick="closeModal();deleteIv('${esc(x.ip)}')">Löschen</button>` : ''}<button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button><button class="btn btn-primary" type="submit">Speichern</button></div>
+    </form>`);
+}
+async function saveIv(e, ip) {
+  e.preventDefault(); const f = new FormData(e.target);
+  const obj = { ip: ip || f.get('ip').trim().toUpperCase() };
+  ['setting','einverstaendnis','datum','modus','audio','transkript','maxqda','anmerkung'].forEach(k => obj[k] = f.get(k) || null);
+  obj.dauer_min = f.get('dauer_min') ? +f.get('dauer_min') : null;
+  IV_STEPS.forEach(([k]) => obj[k] = !!f.get(k));
+  if (!ip && data.iv.some(i => i.ip === obj.ip)) { alert('Dieser Code existiert bereits.'); return; }
+  if (await upsertItem('interviews', obj)) { const o = data.iv.find(i => i.ip === obj.ip); if (o) Object.assign(o, obj); else data.iv.push(obj); closeModal(); renderCurrent(); }
+}
+async function deleteIv(ip) {
+  if (!confirm('Interview ' + ip + ' wirklich löschen?')) return;
+  setSync('loading'); const { error } = await sb.from('interviews').delete().eq('ip', ip); setSync(error ? 'error' : 'ok');
+  if (!error) { data.iv = data.iv.filter(i => i.ip !== ip); renderCurrent(); }
+}
+function rInterviews() {
+  const I = [...data.iv].sort((a, b) => a.ip.localeCompare(b.ip, 'de', { numeric: true })); if (!I.length) return '';
+  const S = ivStats();
+  return `<p class="small">${S.n} Interviews · ${Math.floor(S.tot / 60)} h ${S.tot % 60} min Audiomaterial · Ø ${S.avg} min (${S.min}–${S.max} min)</p>
+  <table><thead><tr><th>Code</th><th>Setting</th><th>Datum</th><th>Dauer</th><th>Modus</th>${IV_STEPS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${I.map(x => `<tr><td class="code">${esc(x.ip)}</td><td>${esc(x.setting || '—')}</td><td>${fmtDate(x.datum)}</td><td>${x.dauer_min ? x.dauer_min + ' min' : '—'}</td><td>${esc(x.modus || '—')}</td>${IV_STEPS.map(([k]) => `<td>${x[k] ? '<span class="pill g">ja</span>' : '<span class="pill">offen</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
 /* ---------- Modal ---------- */
 function showModal(html) { document.getElementById('modal-content').innerHTML = html; document.getElementById('modal').style.display = 'flex'; }
 function closeModal() { document.getElementById('modal').style.display = 'none'; }
@@ -1109,7 +1195,7 @@ async function login(e) {
   if (!ALLOWED.includes((d.user.email || '').toLowerCase())) { await sb.auth.signOut(); showLogin('Dieses Konto hat keinen Zugriff auf den Dissertationsmanager.'); return; }
   e.target.reset(); document.getElementById('login').style.display = 'none'; await start();
 }
-async function logout() { await sb.auth.signOut(); data = { meilensteine: [], termine: [], kontakte: [], doku: [], journals: [], auswahl: [], pubs: [], settings: {} }; document.getElementById('content').innerHTML = ''; showLogin(); }
+async function logout() { await sb.auth.signOut(); data = { meilensteine: [], termine: [], kontakte: [], doku: [], journals: [], auswahl: [], pubs: [], settings: {}, iv: [] }; document.getElementById('content').innerHTML = ''; showLogin(); }
 async function start() { document.getElementById('content').innerHTML = '<div class="loading"><div class="spinner"></div> Lade Daten…</div>'; await loadAll(); renderCurrent(); }
 (async () => {
   const { data: { session } } = await sb.auth.getSession();
